@@ -1,0 +1,5 @@
+---
+# Role-under-test scenario overrides.
+# option_setup_cron: enabled so the verify proves the role's cron path
+# (cron entry present) — the legacy default kept it optional/off.
+option_setup_cron: true

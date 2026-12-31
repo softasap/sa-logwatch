@@ -1,44 +1,70 @@
 ---
-  - name: LogWatch | Install base packages
-    apt:
-      pkg:
-       - logwatch
-    become: yes
+  - name: LogWatch | Install package (Debian/Ubuntu)
+    ansible.builtin.apt:
+      name: logwatch
+      state: present
+    become: true
+    when: ansible_os_family == 'Debian'
+    tags:
+      - logwatch
+
+  - name: LogWatch | Install EPEL repository (EL9)
+    ansible.builtin.dnf:
+      name: epel-release
+      state: present
+    become: true
+    when: ansible_os_family == 'RedHat'
+    tags:
+      - logwatch
+
+  - name: LogWatch | Install package (EL9, logwatch from EPEL)
+    ansible.builtin.dnf:
+      name: logwatch
+      state: present
+    become: true
+    when: ansible_os_family == 'RedHat'
     tags:
       - logwatch
 
   - name: LogWatch | Patch /usr/share/logwatch/default.conf/logwatch.conf - default properties
-    lineinfile:
+    # the default.conf path is identical on Debian and EL layouts
+    ansible.builtin.lineinfile:
       dest: /usr/share/logwatch/default.conf/logwatch.conf
       regexp: "{{ item.regexp }}"
       line: "{{ item.line }}"
       insertafter: "{{ item.insertafter | default('EOF') }}"
     with_items: "{{ logwatch_conf_default_props | default([]) }}"
-    become: yes
+    become: true
     tags:
       - logwatch
 
   - name: LogWatch | Patch /usr/share/logwatch/default.conf/logwatch.conf - custom properties
-    lineinfile:
+    ansible.builtin.lineinfile:
       dest: /usr/share/logwatch/default.conf/logwatch.conf
       regexp: "{{ item.regexp }}"
       line: "{{ item.line }}"
       insertafter: "{{ item.insertafter | default('EOF') }}"
     with_items: "{{ logwatch_conf_props | default([]) }}"
-    become: yes
+    become: true
     tags:
       - logwatch
 
-  - name: Logwatch | Remove logwatch's default cronjob
-    file: path=/etc/cron.daily/00logwatch state=absent
-    become: yes
+  - name: Logwatch | Remove logwatch's package cronjob
+    # Debian ships /etc/cron.daily/00logwatch, EL ships 0logwatch — the
+    # optional role cron below replaces them when option_setup_cron is set
+    ansible.builtin.file:
+      path: "{{ logwatch_package_cron_file }}"
+      state: absent
+    become: true
     tags:
       - logwatch
 
   - name: Logwatch | Configure logwatch's cronjob
-    cron: name=logwatch job="/usr/sbin/logwatch --output mail" special_time="{{ logwatch_cron_time | default('daily') }}"
+    ansible.builtin.cron:
+      name: logwatch
+      job: "/usr/sbin/logwatch --output mail"
+      special_time: "{{ logwatch_cron_time | default('daily') }}"
     when: option_setup_cron
-    become: yes
+    become: true
     tags:
       - logwatch
-
