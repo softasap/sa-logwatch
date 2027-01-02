@@ -1,4 +1,7 @@
 ---
 # tasks file for sa-logwatch
 
-  - include: tasks_logwatch.yml
+  - name: LogWatch | Load platform tasks
+    ansible.builtin.include_tasks: tasks_logwatch.yml
+    tags:
+      - logwatch

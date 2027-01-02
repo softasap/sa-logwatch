@@ -1,0 +1,116 @@
+---
+# Verify playbook for the default (libvirt) scenario.
+# logwatch acceptance (workability proof — the analyzer parses logs and
+# emits a report): package + config patches applied (Output/Range/Detail
+# lines), package cron file replaced by the role cron entry, and a REAL
+# report run: /usr/sbin/logwatch --range today exits 0 with a non-empty
+# report carrying the Logwatch header.
+- name: Verify logwatch installation
+  hosts: all
+  gather_facts: true
+  become: true
+  tasks:
+    - name: Verify | Display role under test
+      ansible.builtin.debug:
+        var: role_under_test
+
+    - name: Verify | Collect package facts
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Verify | Assert logwatch package present
+      ansible.builtin.assert:
+        that:
+          - "'logwatch' in ansible_facts.packages"
+        fail_msg: "logwatch package is not installed"
+        success_msg: "logwatch package is installed"
+
+    - name: Verify | Stat layout paths
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: logwatch_layout
+      loop:
+        - /usr/sbin/logwatch
+        - /usr/share/logwatch/default.conf/logwatch.conf
+        - "{{ logwatch_package_cron_file | default('/etc/cron.daily/00logwatch') }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Verify | Assert layout exists (binary + conf) and package cron removed
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+        fail_msg: "{{ item.item }} is missing (expected present: binary/conf; the package cron file is intentionally replaced by the role cron)"
+        success_msg: "{{ item.item }} exists"
+      loop: "{{ logwatch_layout.results }}"
+      when: "'cron.daily' not in item.item"
+
+    - name: Verify | Assert the package cron file is gone
+      ansible.builtin.stat:
+        path: "{{ logwatch_package_cron_file | default('/etc/cron.daily/00logwatch') }}"
+      register: pkg_cron
+      become: true
+
+    - name: Verify | Assert package cron removed
+      ansible.builtin.assert:
+        that:
+          - not pkg_cron.stat.exists
+        fail_msg: "the package cron file still exists (should be replaced by the role cron)"
+        success_msg: "package cron file removed (role cron owns the schedule)"
+
+    - name: Verify | Assert the role cron entry is present
+      ansible.builtin.shell: "crontab -l | grep -c 'logwatch --output mail'"
+      changed_when: false
+      failed_when: false
+      register: logwatch_cron_entry
+      # noqa: command-instead-of-shell
+
+    - name: Verify | Assert role cron entry registered
+      ansible.builtin.assert:
+        that:
+          - logwatch_cron_entry.stdout | int >= 1
+        fail_msg: "the role logwatch cron entry is not in root's crontab"
+        success_msg: "role logwatch cron entry registered in root's crontab"
+
+    - name: Verify | Assert config patches applied
+      ansible.builtin.command: grep -E '^(Output|Format|Range|Detail) =' /usr/share/logwatch/default.conf/logwatch.conf
+      changed_when: false
+      register: logwatch_conf_grep
+      # noqa: command-instead-of-module
+
+    - name: Verify | Show applied config lines
+      ansible.builtin.debug:
+        msg: "{{ logwatch_conf_grep.stdout_lines }}"
+
+    - name: Verify | Acceptance | Run logwatch for today
+      # the workability proof: the analyzer parses the box's logs and emits
+      # a report. fresh VMs have little log content but logwatch still emits
+      # the report header + section skeleton.
+      ansible.builtin.command: /usr/sbin/logwatch --range today
+      changed_when: false
+      register: logwatch_run
+      retries: 2
+      delay: 5
+      until: logwatch_run.rc == 0
+
+    - name: Verify | Acceptance | Assert non-empty report with the Logwatch header
+      ansible.builtin.assert:
+        that:
+          - logwatch_run.rc == 0
+          - logwatch_run.stdout | length > 0
+          - "'Logwatch' in logwatch_run.stdout"
+        fail_msg: "logwatch produced no report (empty stdout or non-zero rc)"
+        success_msg: "logwatch generated a report ({{ logwatch_run.stdout | length }} chars, Logwatch header present)"
+
+    - name: Verify | Show the report head
+      ansible.builtin.debug:
+        msg: "{{ logwatch_run.stdout_lines[:6] }}"
+
+    - name: Verify | Report logwatch version
+      ansible.builtin.shell: "/usr/sbin/logwatch --version"
+      changed_when: false
+      register: logwatch_version_out
+
+    - name: Verify | Show logwatch version
+      ansible.builtin.debug:
+        msg: "logwatch reports {{ logwatch_version_out.stdout_lines | first | trim }}"
