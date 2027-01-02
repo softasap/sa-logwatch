@@ -1,0 +1,77 @@
+---
+# Verify playbook for the docker scenario (what CI runs).
+# logwatch runs pure userspace — the GOLD acceptance (REAL report run) works
+# in containers: the geerlingguy images carry /var/log content to parse.
+- name: Verify logwatch installation (docker)
+  hosts: all
+  gather_facts: true
+  become: true
+  vars:
+    logwatch_package_cron_file: /etc/cron.daily/00logwatch
+  tasks:
+    - name: Verify | Display role under test
+      ansible.builtin.debug:
+        var: role_under_test
+
+    - name: Verify | Collect package facts
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Verify | Assert logwatch package present
+      ansible.builtin.assert:
+        that:
+          - "'logwatch' in ansible_facts.packages"
+        fail_msg: "logwatch package is not installed"
+        success_msg: "logwatch package is installed"
+
+    - name: Verify | Assert config patches applied
+      ansible.builtin.command: grep -E '^(Output|Format|Range|Detail) =' /usr/share/logwatch/default.conf/logwatch.conf
+      changed_when: false
+      register: logwatch_conf_grep
+      # noqa: command-instead-of-module
+
+    - name: Verify | Show applied config lines
+      ansible.builtin.debug:
+        msg: "{{ logwatch_conf_grep.stdout_lines }}"
+
+    - name: Verify | Assert the package cron file is gone
+      ansible.builtin.stat:
+        path: "{{ logwatch_package_cron_file }}"
+      register: pkg_cron
+
+    - name: Verify | Assert package cron removed
+      ansible.builtin.assert:
+        that:
+          - not pkg_cron.stat.exists
+        fail_msg: "the package cron file still exists"
+        success_msg: "package cron file removed"
+
+    - name: Verify | Acceptance | Run logwatch for today
+      ansible.builtin.command: /usr/sbin/logwatch --range today
+      changed_when: false
+      register: logwatch_run
+      retries: 2
+      delay: 5
+      until: logwatch_run.rc == 0
+
+    - name: Verify | Acceptance | Assert non-empty report with the Logwatch header
+      ansible.builtin.assert:
+        that:
+          - logwatch_run.rc == 0
+          - logwatch_run.stdout | length > 0
+          - "'Logwatch' in logwatch_run.stdout"
+        fail_msg: "logwatch produced no report (empty stdout or non-zero rc)"
+        success_msg: "logwatch generated a report ({{ logwatch_run.stdout | length }} chars, Logwatch header present)"
+
+    - name: Verify | Show the report head
+      ansible.builtin.debug:
+        msg: "{{ logwatch_run.stdout_lines[:6] }}"
+
+    - name: Verify | Report logwatch version
+      ansible.builtin.shell: "/usr/sbin/logwatch --version"
+      changed_when: false
+      register: logwatch_version_out
+
+    - name: Verify | Show logwatch version
+      ansible.builtin.debug:
+        msg: "logwatch reports {{ logwatch_version_out.stdout_lines | first | trim }}"

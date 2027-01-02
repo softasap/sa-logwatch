@@ -11,9 +11,15 @@ logwatch_output: "stdout"         # The output method of the Logwatch report
 logwatch_format: "text"           # The format of the Logwatch report
 
 logwatch_conf_default_props:
-   - {regexp: '^[#]?Output =.*', line: 'Output = {{logwatch_output}}'}
-   - {regexp: '^[#]?Format =.*', line: 'Format = {{logwatch_format}}'}
-   - {regexp: '^[#]?Range =.*', line: 'Range = {{logwatch_range}}'}
-   - {regexp: '^[#]?Detail =.*', line: 'Detail = {{logwatch_range}}'}
-   - {regexp: '^[#]?MailTo =.*', line: 'MailTo = {{logwatch_mail_to}}'}
+   - {regexp: '^[#]?Output =.*', line: 'Output = {{ logwatch_output }}'}
+   - {regexp: '^[#]?Format =.*', line: 'Format = {{ logwatch_format }}'}
+   - {regexp: '^[#]?Range =.*', line: 'Range = {{ logwatch_range }}'}
+   # legacy bug fixed: Detail took logwatch_range — now logwatch_detail
+   - {regexp: '^[#]?Detail =.*', line: 'Detail = {{ logwatch_detail }}'}
+   - {regexp: '^[#]?MailTo =.*', line: 'MailTo = {{ logwatch_mail_to }}'}
 
+logwatch_conf_props: []
+
+# package-shipped cron file per family (removed unconditionally — the
+# optional role cron below replaces it when option_setup_cron is enabled)
+logwatch_package_cron_file: "{{ '/etc/cron.daily/00logwatch' if ansible_os_family == 'Debian' else '/etc/cron.daily/0logwatch' }}"
